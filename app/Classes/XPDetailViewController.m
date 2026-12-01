@@ -734,6 +734,10 @@
     player.posterAddress = weakSelf.detailInfo[@"poster"] ?: weakSelf.catalogTitle[@"poster"];
     player.backdropAddress = weakSelf.detailInfo[@"backdrop"] ?: weakSelf.catalogTitle[@"backdrop"];
     player.startPosition = resume;
+    id durationText = episode[@"duration"];
+    if ([durationText isKindOfClass:[NSString class]]) {
+      player.episodeDurationText = durationText;
+    }
 
     NSArray *chapters = [weakSelf.episodes copy] ?: @[];
     NSInteger chapterIndex = 0;

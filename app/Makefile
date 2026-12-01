@@ -1,4 +1,4 @@
-XUPER_FFMPEG_SDK_VERSION ?= 9.3
+﻿XUPER_FFMPEG_SDK_VERSION ?= 9.3
 XUPER_PIC_FLAGS ?= -fPIC
 ifneq ($(wildcard vendor/ffmpeg/ldconfig.mk),)
 include vendor/ffmpeg/ldconfig.mk
@@ -47,6 +47,7 @@ XuperPad_FILES = main.m \
 	Classes/XPSettingsViewController.m \
 	Classes/XPDetailViewController.m \
 	Classes/XPPlayerViewController.m \
+	Classes/XPRelayClient.m \
 	Classes/XPPlayerControls.m \
 	Classes/XPChapterBar.m \
 	Classes/XPDecoder.m \

@@ -135,6 +135,18 @@ typedef NS_ENUM(NSInteger, XPOptionRowKind) {
   [self rebuild];
 }
 
+- (void)setRelayActive:(BOOL)relayActive
+{
+  _relayActive = relayActive;
+  [self rebuild];
+}
+
+- (void)setRelayStatusText:(NSString *)relayStatusText
+{
+  _relayStatusText = [relayStatusText copy];
+  [self rebuild];
+}
+
 - (NSString *)titleForTrack:(XPTrackInfo *)track
 {
   NSMutableString *title = [NSMutableString string];
@@ -336,6 +348,37 @@ typedef NS_ENUM(NSInteger, XPOptionRowKind) {
   }
   aspectScroll.contentSize = CGSizeMake(MAX(1.0f, aspectOffset), 34.0f);
 
+  [self addSectionWithTitle:@"REPRODUCTOR 1 / 2"];
+  XPButton *relayButton = [[XPButton alloc] initWithTitle:(self.relayActive
+                                                           ? @"Reproductor 2 activo"
+                                                           : @"Activar Reproductor 2")
+                                                   style:(self.relayActive
+                                                           ? XPButtonStylePrimary
+                                                           : XPButtonStyleGhost)];
+  [relayButton addTarget:self
+                  action:@selector(relayTapped:)
+        forControlEvents:UIControlEventTouchUpInside];
+  [scrollView addSubview:relayButton];
+  XPOptionRow *relayRow = [[XPOptionRow alloc] init];
+  relayRow.view = relayButton;
+  relayRow.height = 30.0f;
+  relayRow.kind = XPOptionRowKindOption;
+  [rows addObject:relayRow];
+
+  if (self.relayStatusText.length > 0) {
+    XPDrawnLabel *relayLabel = [[XPDrawnLabel alloc] initWithFrame:CGRectZero];
+    relayLabel.font = XPFontCaption(11.5f);
+    relayLabel.textColor = XPColorTextMuted();
+    relayLabel.text = self.relayStatusText;
+    relayLabel.numberOfLines = 2;
+    [scrollView addSubview:relayLabel];
+    XPOptionRow *relayInfoRow = [[XPOptionRow alloc] init];
+    relayInfoRow.view = relayLabel;
+    relayInfoRow.height = 26.0f;
+    relayInfoRow.kind = XPOptionRowKindInformation;
+    [rows addObject:relayInfoRow];
+  }
+
   [self addSectionWithTitle:@"INFORMACIÓN"];
   XPDrawnLabel *info = [[XPDrawnLabel alloc] initWithFrame:CGRectZero];
   info.font = XPFontCaption(11.5f);
@@ -464,6 +507,13 @@ typedef NS_ENUM(NSInteger, XPOptionRowKind) {
   XPChipButton *chip = (XPChipButton *)sender;
   if (self.aspectSelectionHandler != nil) {
     self.aspectSelectionHandler(chip.tag);
+  }
+}
+
+- (void)relayTapped:(id)sender
+{
+  if (self.relayHandler != nil) {
+    self.relayHandler();
   }
 }
 

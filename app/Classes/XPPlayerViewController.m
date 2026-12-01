@@ -19,6 +19,7 @@
 #import "XPDrawnLabel.h"
 #import "XPDrawnNavigationController.h"
 #import "XPStore.h"
+#import "XPRelayClient.h"
 
 #import <math.h>
 
@@ -31,6 +32,7 @@ static const CGFloat XPPlayerChapterBarHeight = 84.0f;
 static const CGFloat XPPlayerOptionsHeight = 226.0f;
 static const double XPPlayerChapterRestartLimit = 8.0;
 static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
+static const NSTimeInterval XPPlayerRelayKeepAliveInterval = 45.0;
 
 @interface XPPlayerViewController () <XPDecoderDelegate, UIGestureRecognizerDelegate>
 @property (nonatomic, strong) AVPlayer *player;
@@ -66,6 +68,14 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
 @property (nonatomic, assign) NSTimeInterval seekHoldUntil;
 @property (nonatomic, assign) NSTimeInterval lastProgressRecord;
 @property (nonatomic, assign) BOOL audioPreferenceApplied;
+@property (nonatomic, assign) BOOL relayActive;
+@property (nonatomic, assign) BOOL relayPreferred;
+@property (nonatomic, copy) NSString *relayIdentifier;
+@property (nonatomic, strong) NSDictionary *relayInfo;
+@property (nonatomic, assign) double relayOffset;
+@property (nonatomic, assign) double relayTotal;
+@property (nonatomic, assign) double relayLastPosition;
+@property (nonatomic, strong) NSTimer *relayKeepAliveTimer;
 @end
 
 @implementation XPPlayerViewController
@@ -148,6 +158,9 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
   };
   self.optionsPanel.aspectSelectionHandler = ^(NSInteger index) {
     [weakSelf applyAspectMode:(XPAspectMode)index];
+  };
+  self.optionsPanel.relayHandler = ^{
+    [weakSelf switchToRelayPlayback];
   };
   self.optionsPanel.closeHandler = ^{
     [weakSelf setOptionsPanelVisible:NO];
@@ -388,6 +401,12 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
   }
   AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:options];
   AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
+  if (self.relayActive) {
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(playerItemDidReachEnd:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:item];
+  }
   AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
 
   self.player = player;
@@ -446,6 +465,20 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
   [self.endTimer invalidate];
   self.endTimer = nil;
 
+  [self.relayKeepAliveTimer invalidate];
+  self.relayKeepAliveTimer = nil;
+  if (self.relayIdentifier.length > 0) {
+    [XPRelayClient cancelSession:self.relayIdentifier relay:self.relayInfo];
+  }
+  self.relayIdentifier = nil;
+  self.relayActive = NO;
+  self.relayOffset = 0.0;
+  [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                  name:AVPlayerItemDidPlayToEndTimeNotification
+                                                object:nil];
+  self.optionsPanel.relayActive = NO;
+  self.optionsPanel.relayStatusText = nil;
+
   if (self.decoder != nil) {
     [self.decoder stop];
     self.decoder.delegate = nil;
@@ -501,6 +534,11 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
 
 - (void)currentIndexDidFail
 {
+  if (self.relayActive) {
+    [self stopPlayback];
+    [self.statusView showMessage:@"El Reproductor 2 no pudo reproducir el contenido." retry:YES];
+    return;
+  }
   self.currentIndex++;
   if (self.currentIndex < self.addressQueue.count) {
     [self startPlayback];
@@ -512,6 +550,11 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
 
 - (void)retryPlayback
 {
+  if (self.relayPreferred) {
+    double position = self.relayLastPosition;
+    [self startRelayAtTime:position];
+    return;
+  }
   self.currentIndex = 0;
   self.hasPendingResume = NO;
   [self startPlayback];
@@ -524,21 +567,39 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
 
 - (double)elapsedSeconds
 {
+  double value = 0.0;
   if (self.decoder != nil) {
-    return self.decoder.currentTime;
-  }
-  if (self.player != nil) {
-    NSTimeInterval value = CMTimeGetSeconds(self.player.currentTime);
+    value = self.decoder.currentTime;
+  } else if (self.player != nil) {
+    value = CMTimeGetSeconds(self.player.currentTime);
     if (isnan(value)) {
-      return 0.0;
+      value = 0.0;
     }
-    return value;
   }
-  return 0.0;
+  if (self.relayActive) {
+    value += self.relayOffset;
+    double total = [self totalSeconds];
+    if (total > 0.0 && value > total) {
+      value = total;
+    }
+  }
+  return value;
 }
 
 - (double)totalSeconds
 {
+  if (self.relayActive) {
+    if (self.relayTotal > 0.0) {
+      return self.relayTotal;
+    }
+    if (self.player != nil && self.player.currentItem != nil) {
+      NSTimeInterval value = CMTimeGetSeconds(self.player.currentItem.duration);
+      if (!isnan(value) && value > 0.0) {
+        return value;
+      }
+    }
+    return 0.0;
+  }
   if (self.decoder != nil) {
     return self.decoder.duration;
   }
@@ -557,7 +618,11 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
   if (self.decoder == nil && self.player == nil && self.playbackFinished) {
     self.playbackFinished = NO;
     self.currentIndex = 0;
-    [self startPlayback];
+    if (self.relayPreferred) {
+      [self startRelayAtTime:0.0];
+    } else {
+      [self startPlayback];
+    }
     return;
   }
   if (self.decoder != nil) {
@@ -587,6 +652,11 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
   double target = total * (double)MAX(0.0f, MIN(1.0f, fraction));
   self.seekHoldProgress = MAX(0.0f, MIN(1.0f, fraction));
   self.seekHoldUntil = [[NSDate date] timeIntervalSince1970] + 1.2;
+  if (self.relayActive) {
+    [self startRelayAtTime:target];
+    [self showControls];
+    return;
+  }
   if (self.decoder != nil) {
     if (![self.decoder seekToTime:target]) {
       [self showTransientMessage:@"No se pudo buscar en este contenido"];
@@ -596,6 +666,203 @@ static const NSTimeInterval XPPlayerNextChapterDelay = 4.0;
     [self.player seekToTime:time];
   }
   [self showControls];
+}
+
+- (void)switchToRelayPlayback
+{
+  if (self.relayActive) {
+    [self showTransientMessage:@"El Reproductor 2 ya esta activo"];
+    [self showControls];
+    return;
+  }
+  if (self.streamAddress.length == 0) {
+    [self showTransientMessage:@"Este contenido no tiene una direccion reproducible"];
+    [self showControls];
+    return;
+  }
+  double position = [self elapsedSeconds];
+  if (position < 1.0 && self.startPosition > 1.0) {
+    position = self.startPosition;
+  }
+  [self setOptionsPanelVisible:NO];
+  [self startRelayAtTime:position];
+}
+
+- (void)startRelayAtTime:(double)position
+{
+  if (self.streamAddress.length == 0) {
+    [self.statusView showMessage:@"Este contenido no tiene una direccion reproducible" retry:NO];
+    return;
+  }
+  self.relayPreferred = YES;
+  self.relayLastPosition = MAX(0.0, position);
+  if (self.relayTotal <= 0.0) {
+    self.relayTotal = [self relayDurationFromText:self.episodeDurationText];
+  }
+  [self stopPlayback];
+  self.relayLastPosition = MAX(0.0, position);
+  self.relayOffset = MAX(0.0, position);
+  self.playbackFinished = NO;
+  self.userPaused = NO;
+  self.controls.playing = YES;
+  self.controls.liveStream = NO;
+  [self.statusView showLoading];
+  [self showTransientMessage:@"Buscando el Reproductor 2"];
+
+  NSString *source = self.streamAddress;
+  NSDictionary *headers = self.streamHeaders;
+  __weak XPPlayerViewController *weakSelf = self;
+  [XPRelayClient discoverWithCompletion:^(NSDictionary *relay, NSError *error) {
+    XPPlayerViewController *strongSelf = weakSelf;
+    if (strongSelf == nil) {
+      return;
+    }
+    if (relay == nil) {
+      [strongSelf.statusView showMessage:@"No se encontro el Reproductor 2 en la red. Enciende el relay en el PC."
+                                   retry:YES];
+      return;
+    }
+    NSString *name = relay[@"name"];
+    NSString *host = relay[@"host"];
+    [strongSelf.statusView showMessage:[NSString stringWithFormat:@"Conectando con %@",
+                                        name.length > 0 ? name : host]
+                                 retry:NO];
+    [XPRelayClient startSessionWithSource:source
+                                  headers:headers
+                                    start:strongSelf.relayOffset
+                                    audio:@""
+                                    relay:relay
+                               completion:^(NSDictionary *session, NSError *relayError) {
+      XPPlayerViewController *target = weakSelf;
+      if (target == nil) {
+        return;
+      }
+      if (session == nil) {
+        [target.statusView showMessage:relayError.localizedDescription ?: @"El Reproductor 2 no respondio"
+                                 retry:YES];
+        return;
+      }
+      id identifier = session[@"id"];
+      if ((!target.isViewLoaded || target.view.window == nil) &&
+          [identifier isKindOfClass:[NSString class]]) {
+        [XPRelayClient cancelSession:identifier relay:relay];
+        return;
+      }
+      [target beginRelaySession:session relay:relay];
+    }];
+  }];
+}
+
+- (void)beginRelaySession:(NSDictionary *)session relay:(NSDictionary *)relay
+{
+  NSString *playlist = session[@"playlist"];
+  if (![playlist isKindOfClass:[NSString class]] || playlist.length == 0) {
+    [self.statusView showMessage:@"El Reproductor 2 no devolvio una lista valida" retry:YES];
+    return;
+  }
+  id identifier = session[@"id"];
+  self.relayIdentifier = [identifier isKindOfClass:[NSString class]] ? identifier : nil;
+  self.relayInfo = relay;
+  self.relayActive = YES;
+  id offset = session[@"offset"];
+  if ([offset isKindOfClass:[NSNumber class]] && [offset doubleValue] >= 0.0) {
+    self.relayOffset = [offset doubleValue];
+  }
+  if (self.relayTotal <= 0.0) {
+    self.relayTotal = [self relayDurationFromText:self.episodeDurationText];
+  }
+  self.startPosition = 0.0;
+  self.hasPendingResume = NO;
+  self.pendingResumeTime = 0.0;
+  self.playbackFinished = NO;
+  self.userPaused = NO;
+  self.controls.playing = YES;
+  self.controls.liveStream = NO;
+
+  NSString *name = relay[@"name"];
+  NSString *host = relay[@"host"];
+  self.optionsPanel.relayActive = YES;
+  self.optionsPanel.relayStatusText = [NSString stringWithFormat:@"Conectado a %@ (%@)",
+                                       name.length > 0 ? name : host,
+                                       host.length > 0 ? host : @""];
+
+  [self.statusView hideStatus];
+  [self showTransientMessage:@"Reproductor 2 activo (H.264 por LAN)"];
+  [self startSystemPlaybackWithAddress:playlist headers:@{}];
+  [self scheduleStartTimeout];
+  [self startRelayKeepAlive];
+  [self showControls];
+}
+
+- (void)startRelayKeepAlive
+{
+  [self.relayKeepAliveTimer invalidate];
+  self.relayKeepAliveTimer =
+    [NSTimer scheduledTimerWithTimeInterval:XPPlayerRelayKeepAliveInterval
+                                     target:self
+                                   selector:@selector(relayKeepAliveFired:)
+                                   userInfo:nil
+                                    repeats:YES];
+}
+
+- (void)relayKeepAliveFired:(NSTimer *)timer
+{
+  if (!self.relayActive || self.relayIdentifier.length == 0) {
+    [timer invalidate];
+    self.relayKeepAliveTimer = nil;
+    return;
+  }
+  [XPRelayClient keepAliveSession:self.relayIdentifier relay:self.relayInfo];
+}
+
+- (void)playerItemDidReachEnd:(NSNotification *)notification
+{
+  if (!self.relayActive) {
+    return;
+  }
+  [self handlePlaybackFinished:@"El contenido ha terminado."];
+}
+
+- (double)relayDurationFromText:(NSString *)text
+{
+  if (text.length == 0) {
+    return 0.0;
+  }
+  NSString *lower = [text lowercaseString];
+  NSCharacterSet *spaces = [NSCharacterSet whitespaceCharacterSet];
+  if ([lower rangeOfString:@":"].location != NSNotFound) {
+    NSArray *parts = [lower componentsSeparatedByString:@":"];
+    double seconds = 0.0;
+    for (NSString *part in parts) {
+      double value = [[part stringByTrimmingCharactersInSet:spaces] doubleValue];
+      seconds = seconds * 60.0 + value;
+    }
+    return seconds > 0.0 ? seconds : 0.0;
+  }
+  NSScanner *scanner = [NSScanner scannerWithString:lower];
+  double total = 0.0;
+  BOOL found = NO;
+  while (!scanner.isAtEnd) {
+    double value = 0.0;
+    if (![scanner scanDouble:&value]) {
+      [scanner scanUpToCharactersFromSet:[NSCharacterSet decimalDigitCharacterSet] intoString:NULL];
+      continue;
+    }
+    [scanner scanCharactersFromSet:spaces intoString:NULL];
+    NSString *unit = nil;
+    [scanner scanCharactersFromSet:[NSCharacterSet letterCharacterSet] intoString:&unit];
+    found = YES;
+    if (unit.length == 0) {
+      total += value;
+    } else if ([unit hasPrefix:@"h"]) {
+      total += value * 3600.0;
+    } else if ([unit hasPrefix:@"m"]) {
+      total += value * 60.0;
+    } else {
+      total += value;
+    }
+  }
+  return found ? total : 0.0;
 }
 
 - (void)previousChapterTapped

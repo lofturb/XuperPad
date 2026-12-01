@@ -53,6 +53,9 @@
 /// Segundo desde el que debe empezar la reproduccion.
 @property (nonatomic, assign) double startPosition;
 
+/// Duracion del capitulo tal como la muestra el portal (para el reproductor 2).
+@property (nonatomic, copy) NSString *episodeDurationText;
+
 /// Crea el reproductor con los datos de una direccion resuelta.
 + (instancetype)playerWithStream:(NSDictionary *)stream;
 

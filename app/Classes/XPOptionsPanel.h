@@ -11,7 +11,10 @@
 @property (nonatomic, assign) NSInteger selectedAspectIndex;
 @property (nonatomic, assign) float playbackRate;
 @property (nonatomic, copy) NSString *informationText;
+@property (nonatomic, assign) BOOL relayActive;
+@property (nonatomic, copy) NSString *relayStatusText;
 
+@property (nonatomic, copy) void (^relayHandler)(void);
 @property (nonatomic, copy) void (^audioSelectionHandler)(NSInteger index);
 @property (nonatomic, copy) void (^subtitleSelectionHandler)(NSInteger index);
 @property (nonatomic, copy) void (^qualitySelectionHandler)(NSInteger index);
