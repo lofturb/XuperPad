@@ -6,8 +6,8 @@
 
 NSString *const XPPortalCode = @"masnew";
 NSString *const XPClientAppId = @"com.android.msandroid";
-NSString *const XPClientAppVersion = @"49902";
-NSString *const XPClientPackageVersion = @"2024-09-10 06:25:30_33_13_";
+NSString *const XPClientAppVersion = @"49920";
+NSString *const XPClientPackageVersion = @"2024-12-06 10:43:45_33_13_";
 NSString *const XPHttpUserAgent = @"okhttp/3.12.12";
 NSString *const XPCdnUserAgent = @"Ranger/4.9.4-17294ac0";
 NSString *const XPApiBasePath = @"/api/portalCore/";
@@ -37,6 +37,8 @@ NSArray *XPPortalHosts(void)
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
     hosts = @[
+      @"edastu.udigkkrc.com",
+      @"brkhzs.udigkkrc.com",
       @"mptec.dhkrxuzcy.com",
       @"ftmrmy.jdfey0cd.com",
       @"fuxok.nguvmqhpk.com",
@@ -95,9 +97,9 @@ NSDictionary *XPDeviceParameters(NSString *sn)
 const unsigned char *XPTripleDesKey(void)
 {
   static const unsigned char bytes[24] = {
-    0xe7, 0xaf, 0x1e, 0xd7, 0xde, 0x1f, 0xfd, 0xdd,
-    0x7b, 0xd3, 0xfe, 0x37, 0xeb, 0xdf, 0xfd, 0xe9,
-    0xef, 0x3f, 0xe1, 0xae, 0x39, 0xed, 0xfe, 0xb8
+    0xdb, 0x5d, 0xdf, 0xdb, 0x86, 0x9c, 0xff, 0x5e,
+    0x1b, 0xef, 0xfe, 0x1c, 0xd3, 0x7f, 0xda, 0xdb,
+    0x4f, 0x7f, 0xdf, 0xcd, 0xde, 0x69, 0xdd, 0x5b
   };
   return bytes;
 }

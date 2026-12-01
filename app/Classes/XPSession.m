@@ -664,10 +664,7 @@ static NSUInteger const XPSessionMaxSeedAttempts = 3;
     return;
   }
 
-  NSDictionary *headers = @{ @"apk" : XPClientAppId,
-                             @"apkVer" : @"43404",
-                             @"spkgVer" : XPClientPackageVersion,
-                             @"Content-Type" : @"application/json;charset=utf-8" };
+  NSDictionary *headers = [XPCrypto portalRequestHeaders];
 
   [XPTransport postToPortalHosts:XPPortalHosts()
                             path:path

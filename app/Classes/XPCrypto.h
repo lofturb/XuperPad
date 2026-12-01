@@ -19,6 +19,9 @@
 /// Lee el campo "data" de una respuesta: 3DES( base64( hex( ascii ) ) ).
 + (NSString *)decodeResponseBlob:(NSString *)blob error:(NSError **)error;
 
+/// Cabeceras HTTP que el portal exige en cada peticion.
++ (NSDictionary *)portalRequestHeaders;
+
 /// Digest MD5 en hexadecimal.
 + (NSString *)md5HexOfData:(NSData *)source;
 

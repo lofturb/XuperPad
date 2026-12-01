@@ -96,6 +96,19 @@ static NSString *const XPCryptoErrorDomain = @"XPCrypto";
   return [[NSString alloc] initWithData:plain encoding:NSUTF8StringEncoding];
 }
 
++ (NSDictionary *)portalRequestHeaders
+{
+  NSString *trace = [[[NSUUID UUID] UUIDString] lowercaseString];
+  NSString *meta = [self md5HexOfString:[trace stringByAppendingString:@"213f24ac-14b7-4c03-a209-383ead1b014f"]];
+  return @{ @"apk" : XPClientAppId,
+            @"apkVer" : XPClientAppVersion,
+            @"spkgVer" : XPClientPackageVersion,
+            @"User-Agent" : XPHttpUserAgent,
+            @"Content-Type" : @"application/json;charset=utf-8",
+            @"X-Request-Trace" : trace,
+            @"X-Client-Meta" : meta };
+}
+
 + (NSString *)md5HexOfData:(NSData *)source
 {
   unsigned char digest[CC_MD5_DIGEST_LENGTH];

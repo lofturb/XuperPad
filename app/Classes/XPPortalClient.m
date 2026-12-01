@@ -128,10 +128,7 @@ static NSUInteger const XPPortalMaxAttempts = 2;
       return;
     }
 
-    NSDictionary *headers = @{ @"apk" : XPClientAppId,
-                               @"apkVer" : @"43404",
-                               @"spkgVer" : XPClientPackageVersion,
-                               @"Content-Type" : @"application/json;charset=utf-8" };
+    NSDictionary *headers = [XPCrypto portalRequestHeaders];
 
     [XPTransport postToPortalHosts:[self portalHostsStartingAt:hostOffset]
                               path:path
